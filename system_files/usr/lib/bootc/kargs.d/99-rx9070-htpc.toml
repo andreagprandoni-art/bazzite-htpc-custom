@@ -1,0 +1,2 @@
+# Unlock full AMD RX 9070 (amdgpu) power, clock, fan and undervolt controls
+kargs = ["amdgpu.ppfeaturemask=0xffffffff"]

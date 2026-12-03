@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+  echo "Esegui questo script con sudo: sudo setup-games-nvme"
+  exit 1
+fi
+
+TARGET_USER="${SUDO_USER:-$(id -nu 1000 2>/dev/null || echo root)}"
+MOUNT_BASE="/var/mnt"
+
+# Identify the root OS parent disk so we never format it by mistake
+ROOT_SRC=$(findmnt -n -o SOURCE /sysroot 2>/dev/null || findmnt -n -o SOURCE / || true)
+ROOT_SRC="${ROOT_SRC%%[*}"
+OS_DISK=""
+if [[ -n "$ROOT_SRC" ]]; then
+  OS_DISK=$(lsblk -no PKNAME "$ROOT_SRC" 2>/dev/null | head -n1 || true)
+fi
+
+echo "=== Configurazione NVMe Storage per Libreria Steam ==="
+echo "Disco OS rilevato (protetto): ${OS_DISK:-sconosciuto}"
+echo
+lsblk -d -o NAME,SIZE,MODEL,TRAN | grep -E "NAME|nvme|sata" || lsblk -d -o NAME,SIZE,MODEL
+echo
+echo "Modalità disponibili:"
+echo "  1) Singolo NVMe -> /var/mnt/games1 (o nome a scelta)"
+echo "  2) Unisci 2 NVMe in un unico volume Btrfs da ~2TB -> /var/mnt/games (default)"
+read -r -p "Scegli modalità [1/2] (default: 2): " MODE
+MODE="${MODE:-2}"
+
+check_not_os() {
+  local dev="$1"
+  if [[ ! -b "$dev" ]]; then
+    echo "Errore: $dev non è un block device valido."
+    exit 1
+  fi
+  local base
+  base=$(basename "$dev")
+  if [[ -n "$OS_DISK" && "$base" == "$OS_DISK" ]]; then
+    echo "BLOCCATO: $dev è il disco del sistema operativo!"
+    exit 1
+  fi
+}
+
+if [[ "$MODE" == "2" ]]; then
+  read -r -p "Primo NVMe da 1TB (es. /dev/nvme1n1): " DEV1
+  read -r -p "Secondo NVMe da 1TB (es. /dev/nvme2n1): " DEV2
+  check_not_os "$DEV1"
+  check_not_os "$DEV2"
+  if [[ "$DEV1" == "$DEV2" ]]; then
+    echo "Errore: hai inserito lo stesso device due volte."
+    exit 1
+  fi
+
+  MOUNT_POINT="${MOUNT_BASE}/games"
+  echo
+  echo "ATTENZIONE: Tutti i dati su $DEV1 e $DEV2 verranno CANCELLATI!"
+  read -r -p "Scrivi 'SI' per continuare: " CONFIRM
+  [[ "$CONFIRM" == "SI" ]] || { echo "Operazione annullata."; exit 0; }
+
+  wipefs -a "$DEV1" "$DEV2"
+  mkfs.btrfs -f -L "games" -d single -m raid1 "$DEV1" "$DEV2"
+
+  UUID=$(blkid -s UUID -o value "$DEV1")
+  mkdir -p "$MOUNT_POINT"
+  FSTAB_LINE="UUID=${UUID} ${MOUNT_POINT} btrfs defaults,noatime,compress=zstd:1,nofail 0 0"
+  grep -q "$UUID" /etc/fstab || echo "$FSTAB_LINE" >> /etc/fstab
+
+  systemctl daemon-reload
+  mount -a
+  chown -R "${TARGET_USER}:${TARGET_USER}" "$MOUNT_POINT"
+  echo "Fatto! Volume unico da ~2TB montato su $MOUNT_POINT."
+else
+  read -r -p "Inserisci il device NVMe da formattare in Btrfs (es. /dev/nvme1n1): " DEV
+  check_not_os "$DEV"
+
+  read -r -p "Nome punto di mount in ${MOUNT_BASE}/ (es. games1 o games2, default: games1): " MNT_NAME
+  MNT_NAME="${MNT_NAME:-games1}"
+  MOUNT_POINT="${MOUNT_BASE}/${MNT_NAME}"
+
+  echo
+  echo "ATTENZIONE: Tutti i dati su $DEV verranno CANCELLATI!"
+  read -r -p "Scrivi 'SI' per continuare: " CONFIRM
+  [[ "$CONFIRM" == "SI" ]] || { echo "Operazione annullata."; exit 0; }
+
+  wipefs -a "$DEV"
+  mkfs.btrfs -f -L "$MNT_NAME" "$DEV"
+
+  UUID=$(blkid -s UUID -o value "$DEV")
+  mkdir -p "$MOUNT_POINT"
+  FSTAB_LINE="UUID=${UUID} ${MOUNT_POINT} btrfs defaults,noatime,compress=zstd:1,nofail 0 0"
+  grep -q "$UUID" /etc/fstab || echo "$FSTAB_LINE" >> /etc/fstab
+
+  systemctl daemon-reload
+  mount -a
+  chown -R "${TARGET_USER}:${TARGET_USER}" "$MOUNT_POINT"
+  echo "Fatto! $DEV montato su $MOUNT_POINT (proprietario: $TARGET_USER)."
+fi
+
+echo "Ora puoi aggiungere la cartella in Steam -> Impostazioni -> Archiviazione."
