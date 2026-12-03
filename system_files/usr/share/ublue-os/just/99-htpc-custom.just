@@ -1,8 +1,8 @@
 # Custom HTPC helpers for i5-14400F + RX 9070 + LG C5
 
-# Formatta e monta un SSD NVMe in Btrfs per la libreria Steam
+# Formatta e monta i 2x 1TB NVMe in Btrfs per la libreria Steam
 setup-games-nvme:
-    sudo /usr/local/bin/setup-games-nvme
+    sudo /usr/bin/setup-games-nvme
 
 # Verifica rapida stato GPU RX 9070, kernel, Wi-Fi/BT e mount giochi
 check-htpc:

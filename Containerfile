@@ -7,7 +7,7 @@ LABEL org.opencontainers.image.description="Custom immutable SteamOS-like Bazzit
 COPY system_files/ /
 
 # Ensure custom helper scripts are executable
-RUN chmod +x /usr/local/bin/setup-games-nvme
+RUN chmod +x /usr/bin/setup-games-nvme
 
 # Install LACT for AMD RX 9070 fan curve / power limit / undervolt control
 RUN dnf5 -y copr enable ilyaz/LACT && \
