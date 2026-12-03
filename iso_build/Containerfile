@@ -1,0 +1,4 @@
+FROM ghcr.io/andreagprandoni-art/bazzite-htpc-custom:latest
+
+COPY . /src
+RUN /src/build.sh && rm -rf /src
