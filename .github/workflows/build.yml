@@ -71,6 +71,7 @@ jobs:
           sudo podman build -t localhost/bazzite-htpc-iso:latest -f iso_build/Containerfile iso_build
 
       - name: Generate Live/Installer ISO with Titanoboa
+        id: titanoboa
         uses: ublue-os/titanoboa@main
         with:
           image-ref: localhost/bazzite-htpc-iso:latest
@@ -79,5 +80,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: bazzite-htpc-custom-iso
-          path: output.iso
+          path: ${{ steps.titanoboa.outputs.iso-dest }}
+          if-no-files-found: error
           retention-days: 7
